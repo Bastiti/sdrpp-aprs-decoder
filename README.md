@@ -74,3 +74,10 @@ build/aprs_cli baseband.wav --offset -50000   # SDR++ I/Q recording; offset = ch
 | `cli/` | Offline decoder |
 | `tests/` | Unit and loopback tests |
 | `windows/` | Windows build script |
+
+## License
+
+MIT, see [LICENSE](LICENSE). The module is loaded into SDR++, which is GPL-3.0: a built `.so`/`.dll` combined with
+SDR++ is distributed under SDR++'s terms, which MIT permits. PNG decoding uses the stb_image copy bundled with SDR++
+(public domain / MIT). Map data © OpenStreetMap contributors, available under the
+[Open Database License](https://www.openstreetmap.org/copyright).
