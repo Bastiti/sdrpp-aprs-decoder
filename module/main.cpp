@@ -1,5 +1,6 @@
 // APRS decoder module for SDR++: 1200 bd AFSK on a narrow FM channel -> AX.25 -> APRS, with a station map,
 // packet log, messages, a KISS TCP server for other APRS software and an optional log file.
+#include <utils/net.h>   // first: winsock2.h must come before anything that pulls in windows.h
 #include <imgui.h>
 #include <config.h>
 #include <core.h>
@@ -8,7 +9,6 @@
 #include <module.h>
 #include <signal_path/signal_path.h>
 #include <dsp/sink/handler_sink.h>
-#include <utils/net.h>
 #include <utils/flog.h>
 #include <algorithm>
 #include <atomic>
