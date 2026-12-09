@@ -1,0 +1,82 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  MODULE: aprs_decoder
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offline decoder and tests
+        run: ./build.sh && build/test_aprs
+
+  linux-module:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDR++ core dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake libfftw3-dev libglfw3-dev libvolk-dev libzstd-dev libgl1-mesa-dev
+      - name: Build the module against the SDR++ commit of the current nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The 'nightly' tag is stale; nightly builds come from master. Use the newest successful
+          # SDR++ CI run that started before the Windows nightly ZIP was uploaded.
+          SHA=$(python3 - <<'PY'
+          import json, os, urllib.request
+          api = 'https://api.github.com/repos/AlexandreRouma/SDRPlusPlus'
+          hdr = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'User-Agent': os.environ['MODULE'] + '-ci'}
+          get = lambda u: json.load(urllib.request.urlopen(urllib.request.Request(u, headers=hdr)))
+          t = [a['updated_at'] for a in get(api + '/releases/tags/nightly')['assets'] if a['name'] == 'sdrpp_windows_x64.zip'][0]
+          runs = get(api + '/actions/workflows/build_all.yml/runs?branch=master&status=success&per_page=50')['workflow_runs']
+          print(max((r for r in runs if r['created_at'] <= t), key=lambda r: r['created_at'])['head_sha'])
+          PY
+          )
+          echo "SDR++ commit $SHA"
+          git init -q sdrpp && git -C sdrpp fetch -q --depth 1 https://github.com/AlexandreRouma/SDRPlusPlus "$SHA" && git -C sdrpp checkout -q FETCH_HEAD
+          mkdir -p sdrpp/decoder_modules/$MODULE
+          cp -r core module CMakeLists.txt sdrpp/decoder_modules/$MODULE/
+          printf '\nadd_subdirectory("decoder_modules/%s")\n' "$MODULE" >> sdrpp/CMakeLists.txt
+          OPTS=$(grep -oE 'option\(OPT_BUILD_[A-Z0-9_]+' sdrpp/CMakeLists.txt | sed 's/option(/-D/; s/$/=OFF/' | sort -u)
+          cmake -S sdrpp -B sdrpp/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 $OPTS
+          cmake --build sdrpp/build --target $MODULE -j"$(nproc)"
+          echo "SDRPP_COMMIT=${SHA:0:7}" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.MODULE }}-linux-x64-sdrpp-${{ env.SDRPP_COMMIT }}
+          path: sdrpp/build/decoder_modules/${{ env.MODULE }}/${{ env.MODULE }}.so
+
+  windows-module:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Keep vcpkg's compiled packages and the PothosSDR installer between runs
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/vcpkg-bin
+            ${{ runner.temp }}/wd/PothosSDR-installer.exe
+          key: windows-deps-${{ hashFiles('windows/build.ps1') }}
+          restore-keys: windows-deps-
+      - name: Build with windows/build.ps1
+        shell: pwsh
+        run: |
+          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          $env:GITHUB_TOKEN = '${{ github.token }}'
+          $env:VCPKG_DEFAULT_BINARY_CACHE = "$env:RUNNER_TEMP\vcpkg-bin"
+          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          ./windows/build.ps1 -WorkDir "$env:RUNNER_TEMP\wd" -OutDir "$env:GITHUB_WORKSPACE\dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.MODULE }}-windows-x64
+          path: dist/sdrpp_windows_x64/modules/${{ env.MODULE }}.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdrpp-with-${{ env.MODULE }}-windows-x64
+          path: dist/sdrpp_windows_x64

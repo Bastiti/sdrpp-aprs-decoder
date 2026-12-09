@@ -1,0 +1,7 @@
+build/
+build-mod/
+dist/
+*.wav
+*.cs16
+*.cu8
+*.log
